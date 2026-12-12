@@ -1285,6 +1285,11 @@ class Index:
             [xmin, xmax, ymin, ymax, ..., ..., kmin, kmax].  If not specified,
             the :attr:`interleaved` member of the index is used, which
             defaults to True.
+
+        An empty index can return sentinel bounds whose minima exceed their
+        maxima. These are not valid query coordinates. To count all entries
+        without assuming a nonempty index, use ``len(index)`` rather than
+        ``index.count(index.bounds)``.
         """
         if coordinate_interleaved is None:
             coordinate_interleaved = self.interleaved
