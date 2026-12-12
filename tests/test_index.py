@@ -18,6 +18,13 @@ from rtree.exceptions import RTreeError
 from .common import skip_sidx_lt_210
 
 
+@pytest.mark.parametrize("valid_prefix", [[], [(-1, (0, 0, 1, 1), None)]])
+def test_stream_invalid_id(valid_prefix):
+    entries = [*valid_prefix, ("not-an-integer", (0, 0, 1, 1), None)]
+    with pytest.raises(TypeError, match="Index ids must be integers"):
+        index.Index(iter(entries))
+
+
 class IndexTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.boxes15 = np.genfromtxt("boxes_15x15.data")

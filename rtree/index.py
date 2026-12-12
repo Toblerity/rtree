@@ -1436,7 +1436,11 @@ class Index:
             than 0, it is assumed that the stream of data is done."""
 
             try:
-                p_id[0], coordinates, obj = next(stream_iter)
+                item_id, coordinates, obj = next(stream_iter)
+                try:
+                    p_id[0] = item_id
+                except TypeError as exc:
+                    raise TypeError("Index ids must be integers") from exc
             except StopIteration:
                 # we're done
                 return -1
@@ -1466,7 +1470,13 @@ class Index:
             return 0
 
         stream = core.NEXTFUNC(py_next_item)
-        return IndexStreamHandle(self.properties.handle, stream)
+        try:
+            return IndexStreamHandle(self.properties.handle, stream)
+        except RTreeError:
+            # A callback error on the first item looks like an empty stream to C.
+            if self._exception is not None:
+                raise self._exception from None
+            raise
 
     def _create_idx_from_array(self, ibuf, minbuf, maxbuf):
         import numpy as np
