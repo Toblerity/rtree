@@ -4,7 +4,7 @@ set SIDX_VERSION=2.1.0
 
 curl -LOSs --retry 5 --retry-max-time 120 "https://github.com/libspatialindex/libspatialindex/archive/%SIDX_VERSION%.zip"
 
-unzip -q %SIDX_VERSION%
+%SystemRoot%\System32\tar.exe -xf %SIDX_VERSION%.zip
 
 cd libspatialindex-%SIDX_VERSION%
 
