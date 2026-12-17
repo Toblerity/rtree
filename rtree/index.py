@@ -5,7 +5,6 @@ import json
 import os
 import os.path
 import pprint
-import sys
 import warnings
 from collections.abc import Iterator, Sequence
 from typing import Any, Literal, overload
@@ -342,10 +341,17 @@ class Index:
     # string may cause the decoder to consume considerable CPU and memory resources.
     # Limiting the size of data to be parsed is recommended.
     def dumps(self, obj: object) -> bytes:
-        if sys.getsizeof(obj) < INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
-            return bytes(json.dumps(obj), "utf-8")
+        # Check the size of the encoded bytes, which is what loads() checks.
+        # sys.getsizeof() only measures the outer container, so a small dict
+        # holding a large value would be stored but could never be loaded.
+        data = json.dumps(obj).encode("utf-8")
+        if len(data) < INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
+            return data
         else:
-            raise TimeoutError("Object is too large to quickly encode")
+            raise TimeoutError(
+                f"Serialized object is {len(data)} bytes, above the "
+                f"serialization limit of {INDEX_JSON_SERIALIZATION_LIMIT_SIZE}"
+            )
 
     def loads(self, string: bytes) -> Any:
         if len(string) < INDEX_JSON_SERIALIZATION_LIMIT_SIZE:

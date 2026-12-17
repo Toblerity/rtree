@@ -552,6 +552,28 @@ class IndexSerialization(unittest.TestCase):
 
         self.assertEqual(list(idx.nearest((0, 0), 1, objects="raw"))[0], some_data)
 
+    def test_dumps_rejects_large_nested_object(self) -> None:
+        """A small container holding a large value is rejected on insert,
+        rather than being stored and then failing to load"""
+        limit = rtree.index.INDEX_JSON_SERIALIZATION_LIMIT_SIZE
+        obj = {"k": "x" * limit}
+        idx = index.Index()
+        with pytest.raises(TimeoutError):
+            idx.insert(0, (0, 0, 1, 1), obj=obj)
+        self.assertEqual(len(idx), 0)
+
+    def test_dumps_round_trips_below_limit(self) -> None:
+        """Every object dumps() accepts can be read back by loads()"""
+        limit = rtree.index.INDEX_JSON_SERIALIZATION_LIMIT_SIZE
+        idx = index.Index()
+        # '{"k": ""}' is 9 bytes, so this encodes to limit - 1 bytes
+        obj = {"k": "x" * (limit - 10)}
+        self.assertEqual(len(idx.dumps(obj)), limit - 1)
+        idx.insert(0, (0, 0, 1, 1), obj=obj)
+        self.assertEqual(list(idx.intersection((0, 0, 1, 1), objects="raw")), [obj])
+        with pytest.raises(TimeoutError):
+            idx.dumps({"k": "x" * (limit - 9)})
+
     def test_custom_filenames(self) -> None:
         """Test using custom filenames for index serialization"""
         p = index.Property()
