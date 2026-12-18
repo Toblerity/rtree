@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from collections.abc import Iterator
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -558,7 +559,7 @@ class IndexSerialization(unittest.TestCase):
         limit = rtree.index.INDEX_JSON_SERIALIZATION_LIMIT_SIZE
         obj = {"k": "x" * limit}
         idx = index.Index()
-        with pytest.raises(ValueError, match="serialization limit"):
+        with pytest.raises(TimeoutError, match="serialization limit"):
             idx.insert(0, (0, 0, 1, 1), obj=obj)
         self.assertEqual(len(idx), 0)
 
@@ -572,7 +573,7 @@ class IndexSerialization(unittest.TestCase):
         self.assertEqual(len(idx.dumps(obj)), limit)
         idx.insert(0, (0, 0, 1, 1), obj=obj)
         self.assertEqual(list(idx.intersection((0, 0, 1, 1), objects="raw")), [obj])
-        with pytest.raises(ValueError, match="serialization limit"):
+        with pytest.raises(TimeoutError, match="serialization limit"):
             idx.dumps({"k": "x" * (limit - 8)})
 
     def test_loads_limit_is_inclusive(self) -> None:
@@ -583,8 +584,42 @@ class IndexSerialization(unittest.TestCase):
         data = b'"' + b"x" * (limit - 2) + b'"'
         self.assertEqual(len(data), limit)
         self.assertEqual(idx.loads(data), "x" * (limit - 2))
-        with pytest.raises(ValueError, match="serialization limit"):
+        with pytest.raises(TimeoutError, match="serialization limit"):
             idx.loads(b'"' + b"x" * (limit - 1) + b'"')
+
+    def test_dumps_matches_json_dumps(self) -> None:
+        """Incremental encoding produces the same bytes as json.dumps()"""
+        idx = index.Index()
+        for obj in (
+            42,
+            None,
+            "caf\u00e9",
+            [1, 2.5, True, None],
+            {"a": 22, "b": [1, "ccc"], "c": {"d": []}},
+        ):
+            self.assertEqual(idx.dumps(obj), json.dumps(obj).encode("utf-8"))
+
+    def test_dumps_stops_encoding_at_limit(self) -> None:
+        """A large object is rejected after encoding only about limit bytes,
+        not the whole object"""
+        limit = rtree.index.INDEX_JSON_SERIALIZATION_LIMIT_SIZE
+        consumed = 0
+        real_iterencode = json.JSONEncoder.iterencode
+
+        def counting_iterencode(
+            self: json.JSONEncoder, o: object, _one_shot: bool = False
+        ) -> Iterator[str]:
+            nonlocal consumed
+            for chunk in real_iterencode(self, o, _one_shot):
+                consumed += len(chunk)
+                yield chunk
+
+        idx = index.Index()
+        big = list(range(1_000_000))
+        with mock.patch.object(json.JSONEncoder, "iterencode", counting_iterencode):
+            with pytest.raises(TimeoutError, match="serialization limit"):
+                idx.dumps(big)
+        self.assertLess(consumed, 2 * limit)
 
     def test_custom_filenames(self) -> None:
         """Test using custom filenames for index serialization"""
