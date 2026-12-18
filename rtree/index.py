@@ -345,21 +345,21 @@ class Index:
         # sys.getsizeof() only measures the outer container, so a small dict
         # holding a large value would be stored but could never be loaded.
         data = json.dumps(obj).encode("utf-8")
-        if len(data) < INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
+        if len(data) <= INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
             return data
         else:
-            raise TimeoutError(
+            raise ValueError(
                 f"Serialized object is {len(data)} bytes, above the "
                 f"serialization limit of {INDEX_JSON_SERIALIZATION_LIMIT_SIZE}"
             )
 
     def loads(self, string: bytes) -> Any:
-        if len(string) < INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
+        if len(string) <= INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
             return json.loads(str(string, "utf-8"))
         else:
-            raise TimeoutError(
-                "Unable to load serialized index data. The JSON string is above "
-                f"the serialization limit of {INDEX_JSON_SERIALIZATION_LIMIT_SIZE}"
+            raise ValueError(
+                f"Serialized index data is {len(string)} bytes, above the "
+                f"serialization limit of {INDEX_JSON_SERIALIZATION_LIMIT_SIZE}"
             )
 
     def close(self) -> None:
