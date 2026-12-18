@@ -593,7 +593,7 @@ class IndexSerialization(unittest.TestCase):
         for obj in (
             42,
             None,
-            "caf\u00e9",
+            "\u00e9t\u00e9",
             [1, 2.5, True, None],
             {"a": 22, "b": [1, "ccc"], "c": {"d": []}},
         ):
