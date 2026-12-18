@@ -9,7 +9,7 @@ on:
   schedule:
     - cron: '0 6 * * 1'
   release:
-    types: [published, prereleased, released]
+    types: [released]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
