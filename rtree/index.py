@@ -5,7 +5,6 @@ import json
 import os
 import os.path
 import pprint
-import sys
 import warnings
 from collections.abc import Iterator, Sequence
 from typing import Any, Literal, overload
@@ -342,18 +341,31 @@ class Index:
     # string may cause the decoder to consume considerable CPU and memory resources.
     # Limiting the size of data to be parsed is recommended.
     def dumps(self, obj: object) -> bytes:
-        if sys.getsizeof(obj) < INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
-            return bytes(json.dumps(obj), "utf-8")
-        else:
-            raise TimeoutError("Object is too large to quickly encode")
+        # Check the size of the encoded bytes, which is what loads() checks.
+        # sys.getsizeof() only measures the outer container, so a small dict
+        # holding a large value would be stored but could never be loaded.
+        # Encode incrementally and stop as soon as the output passes the
+        # limit, so the work done is bounded however large the object is.
+        size = 0
+        parts = []
+        for chunk in json.JSONEncoder().iterencode(obj):
+            encoded = chunk.encode("utf-8")
+            size += len(encoded)
+            if size > INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
+                raise TimeoutError(
+                    "Serialized object is above the serialization limit of "
+                    f"{INDEX_JSON_SERIALIZATION_LIMIT_SIZE} bytes"
+                )
+            parts.append(encoded)
+        return b"".join(parts)
 
     def loads(self, string: bytes) -> Any:
-        if len(string) < INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
+        if len(string) <= INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
             return json.loads(str(string, "utf-8"))
         else:
             raise TimeoutError(
-                "Unable to load serialized index data. The JSON string is above "
-                f"the serialization limit of {INDEX_JSON_SERIALIZATION_LIMIT_SIZE}"
+                f"Serialized index data is {len(string)} bytes, above the "
+                f"serialization limit of {INDEX_JSON_SERIALIZATION_LIMIT_SIZE}"
             )
 
     def close(self) -> None:

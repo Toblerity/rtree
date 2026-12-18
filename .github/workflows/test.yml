@@ -30,8 +30,12 @@ jobs:
         python-version: ['3.10', '3.14']
         sidx-version: ['1.8.5', '2.1.0']
         exclude:
+          # hosted macOS runners are scarce: run a single macOS job,
+          # newest Python and libspatialindex only
           - os: 'macos-latest'
             sidx-version: '1.8.5'
+          - os: 'macos-latest'
+            python-version: '3.10'
 
     steps:
     - uses: actions/checkout@v7
