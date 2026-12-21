@@ -124,6 +124,7 @@ jobs:
       with:
         name: cibw-wheels-${{ matrix.os }}
         path: ./wheelhouse/*.whl
+        if-no-files-found: error
 
   build_sdist:
     name: Source Distribution
@@ -139,6 +140,7 @@ jobs:
       with:
         name: cibw-sdist
         path: dist/*.tar.gz
+        if-no-files-found: error
 
   attest:
     name: "Attest Artifacts"
@@ -175,8 +177,53 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - uses: softprops/action-gh-release@v3
+      # Fail before anything is released unless dist/ holds exactly the
+      # sdist and one wheel per platform, all for the tag's version.
+      - name: Check release artifacts
         if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          cd dist
+          ls -l
+          expected=(
+            "rtree-${VERSION}.tar.gz"
+            "rtree-${VERSION}-py3-none-macosx_*_x86_64.whl"
+            "rtree-${VERSION}-py3-none-macosx_*_arm64.whl"
+            "rtree-${VERSION}-py3-none-manylinux_*x86_64.whl"
+            "rtree-${VERSION}-py3-none-manylinux_*aarch64.whl"
+            "rtree-${VERSION}-py3-none-musllinux_*_x86_64.whl"
+            "rtree-${VERSION}-py3-none-musllinux_*_aarch64.whl"
+            "rtree-${VERSION}-py3-none-win_amd64.whl"
+            "rtree-${VERSION}-py3-none-win_arm64.whl"
+          )
+          status=0
+          for pattern in "${expected[@]}"; do
+            # count files that exist: a pattern with no wildcard expands
+            # to itself whether or not the file is there
+            matches=()
+            for f in $pattern; do
+              if [ -e "$f" ]; then matches+=("$f"); fi
+            done
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "::error::expected one file matching $pattern, found ${#matches[@]}"
+              status=1
+            fi
+          done
+          files=(*)
+          if [ "${#files[@]}" -ne "${#expected[@]}" ]; then
+            echo "::error::expected ${#expected[@]} files in dist/, found ${#files[@]}"
+            status=1
+          fi
+          exit "$status"
+
+      # Only the tag push creates the draft. Publishing the draft starts a
+      # release run, which must not change the release it came from.
+      - uses: softprops/action-gh-release@v3
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         name: Publish release as draft
         with:
           make_latest: false
