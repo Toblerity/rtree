@@ -344,20 +344,14 @@ class Index:
         # Check the size of the encoded bytes, which is what loads() checks.
         # sys.getsizeof() only measures the outer container, so a small dict
         # holding a large value would be stored but could never be loaded.
-        # Encode incrementally and stop as soon as the output passes the
-        # limit, so the work done is bounded however large the object is.
-        size = 0
-        parts = []
-        for chunk in json.JSONEncoder().iterencode(obj):
-            encoded = chunk.encode("utf-8")
-            size += len(encoded)
-            if size > INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
-                raise TimeoutError(
-                    "Serialized object is above the serialization limit of "
-                    f"{INDEX_JSON_SERIALIZATION_LIMIT_SIZE} bytes"
-                )
-            parts.append(encoded)
-        return b"".join(parts)
+        data = json.dumps(obj).encode("utf-8")
+        if len(data) <= INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
+            return data
+        else:
+            raise TimeoutError(
+                f"Serialized object is {len(data)} bytes, above the "
+                f"serialization limit of {INDEX_JSON_SERIALIZATION_LIMIT_SIZE}"
+            )
 
     def loads(self, string: bytes) -> Any:
         if len(string) <= INDEX_JSON_SERIALIZATION_LIMIT_SIZE:
