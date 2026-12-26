@@ -25,19 +25,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ['ubuntu-latest', 'macos-latest', 'windows-latest']
+        os: ['ubuntu-latest', 'windows-latest']
         # test oldest and newest versions of python and libspatialindex
         python-version: ['3.10', '3.14']
         sidx-version: ['1.8.5', '2.1.0']
-        exclude:
-          # hosted macOS runners are scarce: run a single macOS job,
-          # newest Python and libspatialindex only
-          - os: 'macos-latest'
-            sidx-version: '1.8.5'
-          - os: 'macos-latest'
-            python-version: '3.10'
 
-    steps:
+    steps: &conda_steps
     - uses: actions/checkout@v7
     - uses: conda-incubator/setup-miniconda@v4
       with:
@@ -54,6 +47,22 @@ jobs:
 
     - name: Test with pytest
       run: pytest -Werror -v --doctest-modules rtree tests
+
+  # Hosted macOS runners are scarce and a job may never get one. The macOS jobs
+  # are separate so that nothing else depends on them succeeding. Run a single
+  # macOS test job, newest Python and libspatialindex only.
+  conda_macos:
+    name: Conda Python ${{ matrix.python-version }}, SIDX-${{ matrix.sidx-version }}, ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash -l {0}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: ['macos-latest']
+        python-version: ['3.14']
+        sidx-version: ['2.1.0']
+    steps: *conda_steps
 
   ubuntu:
     name: Ubuntu Python ${{ matrix.python-version }}
@@ -92,8 +101,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: [ build_sdist]
     strategy:
-      # A macOS job that gets no runner must not cancel the others, or
-      # rerun-no-runner.yml cannot tell that it was the only problem.
       fail-fast: false
       matrix:
         include:
@@ -103,9 +110,8 @@ jobs:
             msvc_arch: "ARM64"
           - os: "ubuntu-latest"
           - os: "ubuntu-24.04-arm"
-          - os: "macos-latest"
 
-    steps:
+    steps: &wheel_steps
     - uses: actions/checkout@v7
 
     - uses: actions/setup-python@v7
@@ -129,12 +135,21 @@ jobs:
         path: ./wheelhouse/*.whl
         if-no-files-found: error
 
+  build_wheels_macos:
+    name: Wheel ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    needs: [ build_sdist]
+    strategy:
+      matrix:
+        include:
+          - os: "macos-latest"
+            msvc_arch: ""  # only used on Windows
+    steps: *wheel_steps
+
   build_sdist:
     name: Source Distribution
     runs-on: ubuntu-latest
-    # Not conda: its macOS job may never get a runner, which would skip the
-    # sdist and every wheel. attest requires conda, so it still gates releases.
-    needs: [ ubuntu ]
+    needs: [ conda, ubuntu ]
     steps:
     - uses: actions/checkout@v7
 
@@ -149,9 +164,15 @@ jobs:
 
   attest:
     name: "Attest Artifacts"
-    if: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && github.repository_owner == 'Toblerity' }}
+    # Waits for the macOS wheels so they are included if they get built, but
+    # goes ahead without them. Everything else must have succeeded.
+    if: >-
+      ${{ !cancelled()
+      && needs.build_wheels.result == 'success'
+      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
+      && github.repository_owner == 'Toblerity' }}
     runs-on: ubuntu-latest
-    needs: [conda, build_wheels]
+    needs: [build_wheels, build_wheels_macos]
     permissions:
       id-token: write
       contents: read
@@ -168,6 +189,8 @@ jobs:
 
   publish:
     name: Gather ${{ github.ref_name }} release
+    # Without this, a macOS job that failed further up would skip this job.
+    if: ${{ !cancelled() && needs.attest.result == 'success' }}
     runs-on: ubuntu-latest
     needs: [attest]
     environment: pypi
@@ -183,7 +206,8 @@ jobs:
           merge-multiple: true
 
       # Fail before anything is released unless dist/ holds exactly the
-      # sdist and one wheel per platform, all for the tag's version.
+      # sdist and one wheel per platform, all for the tag's version. Missing
+      # macOS wheels are only a warning: they can be uploaded by hand.
       - name: Check release artifacts
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
@@ -194,7 +218,7 @@ jobs:
           shopt -s nullglob
           cd dist
           ls -l
-          expected=(
+          patterns=(
             "rtree-${VERSION}.tar.gz"
             "rtree-${VERSION}-py3-none-macosx_*_x86_64.whl"
             "rtree-${VERSION}-py3-none-macosx_*_arm64.whl"
@@ -206,21 +230,25 @@ jobs:
             "rtree-${VERSION}-py3-none-win_arm64.whl"
           )
           status=0
-          for pattern in "${expected[@]}"; do
+          known=0
+          for pattern in "${patterns[@]}"; do
             # count files that exist: a pattern with no wildcard expands
             # to itself whether or not the file is there
-            matches=()
+            count=0
             for f in $pattern; do
-              if [ -e "$f" ]; then matches+=("$f"); fi
+              if [ -e "$f" ]; then count=$((count + 1)); fi
             done
-            if [ "${#matches[@]}" -ne 1 ]; then
-              echo "::error::expected one file matching $pattern, found ${#matches[@]}"
+            known=$((known + count))
+            if [ "$count" -eq 0 ] && [[ "$pattern" == *macosx* ]]; then
+              echo "::warning::releasing without $pattern"
+            elif [ "$count" -ne 1 ]; then
+              echo "::error::expected one file matching $pattern, found $count"
               status=1
             fi
           done
           files=(*)
-          if [ "${#files[@]}" -ne "${#expected[@]}" ]; then
-            echo "::error::expected ${#expected[@]} files in dist/, found ${#files[@]}"
+          if [ "${#files[@]}" -ne "$known" ]; then
+            echo "::error::dist/ has ${#files[@]} files, but only $known are expected ones"
             status=1
           fi
           exit "$status"
@@ -242,3 +270,6 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
         if: github.event_name == 'release' && github.event.action == 'released'
         name: "Publish to PyPI"
+        with:
+          # If the macOS wheels turn up in a rerun, upload just those.
+          skip-existing: true
