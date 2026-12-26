@@ -1,0 +1,65 @@
+name: Rerun jobs that got no runner
+
+# GitHub drops a job that waits 15 minutes for a hosted runner, which happens
+# to macOS jobs when arm64 capacity is short. When that is the only reason a
+# Test run failed, rerun the dropped jobs. Real failures are not retried.
+#
+# workflow_run only triggers for the copy of this file on the default branch.
+# It must never check out or run code from the triggering run.
+
+on:
+  workflow_run:
+    workflows: ["Test"]
+    types: [completed]
+
+permissions:
+  actions: write  # rerun jobs
+  checks: read    # read the "not acquired by Runner" annotations
+
+jobs:
+  rerun:
+    name: Rerun
+    runs-on: ubuntu-latest
+    # Five attempts in total, each waiting up to about 15 minutes.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+    steps:
+    - name: Rerun if every unsuccessful job got no runner
+      shell: bash
+      run: |
+        # A rerun joins its original concurrency group, so rerunning an outdated
+        # run would cancel the newer one. Compare runs of every event type, since
+        # pushes to main and scheduled runs share a group.
+        latest=$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs" \
+          -f branch="$HEAD_BRANCH" -f per_page=50 |
+          jq -r --arg repo "$HEAD_REPO" \
+            '[.workflow_runs[] | select(.head_repository.full_name == $repo) | .id] | max')
+        if [ "$latest" != "$RUN_ID" ]; then
+          echo "Run $RUN_ID is outdated (latest is $latest), not rerunning"
+          exit 0
+        fi
+
+        jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+          --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id')
+        if [ -z "$jobs" ]; then
+          echo "No unsuccessful jobs found, not rerunning"
+          exit 0
+        fi
+
+        for job in $jobs; do
+          messages=$(gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message')
+          if [[ "$messages" != *"not acquired by Runner"* ]]; then
+            echo "Job $job did not fail for lack of a runner, not rerunning"
+            exit 0
+          fi
+          echo "Job $job got no runner"
+        done
+
+        gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
+        echo "Requested a rerun of the dropped jobs"
