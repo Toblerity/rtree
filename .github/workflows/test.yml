@@ -92,6 +92,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: [ build_sdist]
     strategy:
+      # A macOS job that gets no runner must not cancel the others, or
+      # rerun-no-runner.yml cannot tell that it was the only problem.
+      fail-fast: false
       matrix:
         include:
           - os: "windows-latest"
