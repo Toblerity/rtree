@@ -405,7 +405,8 @@ class Index:
             mins[:] = p
             maxs[:] = q
 
-            if not p <= q:
+            # Validate each dimension, rather than comparing lists lexicographically.
+            if not all(lo <= hi for lo, hi in zip(p, q)):
                 raise RTreeError(
                     "Coordinates must not have minimums more than maximums"
                 )

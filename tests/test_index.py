@@ -70,6 +70,48 @@ class IndexBounds(unittest.TestCase):
         self.assertRaises(ctypes.ArgumentError, idx.add, None, (1, 1))
 
 
+@pytest.mark.parametrize("interleaved", [True, False])
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize(
+    "operation", ["insert", "intersection", "count", "nearest", "delete"]
+)
+def test_reject_inverted_nonleading_axis(
+    interleaved: bool, dimension: int, operation: str
+) -> None:
+    idx = index.Index(
+        interleaved=interleaved, properties=index.Property(dimension=dimension)
+    )
+
+    # The first interval is valid, but the final minimum exceeds its maximum.
+    # A lexicographic comparison only checks the first differing coordinate.
+    mins = [0.0] * (dimension - 1) + [2.0]
+    maxs = [1.0] * dimension
+    valid_maxs = [1.0] * (dimension - 1) + [2.0]
+    if interleaved:
+        invalid = mins + maxs
+        valid = mins + valid_maxs
+    else:
+        invalid = [v for pair in zip(mins, maxs) for v in pair]
+        valid = [v for pair in zip(mins, valid_maxs) for v in pair]
+
+    # Zero-width intervals remain valid.
+    idx.insert(7, valid)
+    with pytest.raises(
+        RTreeError, match="Coordinates must not have minimums more than maximums"
+    ):
+        if operation == "insert":
+            idx.insert(42, invalid)
+        elif operation == "delete":
+            idx.delete(7, invalid)
+        elif operation == "count":
+            idx.count(invalid)
+        else:
+            list(getattr(idx, operation)(invalid))
+
+    assert len(idx) == 1
+    assert list(idx.intersection(valid)) == [7]
+
+
 class IndexProperties(IndexTestCase):
     @pytest.mark.skipif(
         not hasattr(core.rt, "Index_GetResultSetOffset"),
