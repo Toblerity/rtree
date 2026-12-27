@@ -69,6 +69,18 @@ class IndexBounds(unittest.TestCase):
         self.assertRaises(RTreeError, idx.intersection, (0.0, 0.0, -1.0, 1.0))
         self.assertRaises(ctypes.ArgumentError, idx.add, None, (1, 1))
 
+    def test_inverted_second_axis(self) -> None:
+        """A box is rejected if any axis is inverted, not only the first"""
+
+        # x is valid (0 to 1), but y runs backwards (2 to 1)
+        idx = index.Index()
+        self.assertRaises(RTreeError, idx.insert, 1, (0, 2, 1, 1))
+        self.assertRaises(RTreeError, idx.intersection, (0, 2, 1, 1))
+
+        # The same box in (xmin, xmax, ymin, ymax) order
+        idx = index.Index(interleaved=False)
+        self.assertRaises(RTreeError, idx.insert, 1, (0, 1, 2, 1))
+
 
 class IndexProperties(IndexTestCase):
     @pytest.mark.skipif(
