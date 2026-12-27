@@ -29,25 +29,31 @@ be pre-sorted
 After bulk loading the index, you can then insert additional records into
 the index using :py:meth:`~rtree.index.Index.insert`
 
-Override :py:data:`~rtree.index.Index.dumps` to use the highest pickle protocol
+Store ids instead of objects
 ...............................................................................
+
+Objects stored in the index are converted to JSON on insert and parsed again
+when a query returns them. To avoid that work, store only integer ids in the
+index and keep the objects in your own dictionary or database:
 
 .. code-block:: pycon
 
-    >>> import pickle
-    >>> import rtree
-    >>> class FastRtree(rtree.Rtree):
-    ...     def dumps(self, obj):
-    ...         return pickle.dumps(obj, -1)
-    ...
-    >>> r = FastRtree()
+    >>> from rtree import index
+    >>> objects = {1: {"name": "first"}, 2: {"name": "second"}}
+    >>> r = index.Index()
+    >>> r.insert(1, (0, 0, 1, 1))
+    >>> r.insert(2, (5, 5, 6, 6))
+    >>> [objects[i] for i in r.intersection((0, 0, 2, 2))]
+    [{'name': 'first'}]
 
-.. topic:: Update from January 2024
+This also lets you use objects that JSON cannot represent, or that are larger
+than the 1024 bytes allowed for each stored object.
 
-   Pickling is currently broken and awaiting a pull request to fix it.
-   For more information, see the `pull request on GitHub`_.
+.. versionchanged:: 1.5.0
 
-.. _pull request on GitHub: https://github.com/Toblerity/rtree/pull/197
+   Objects are stored as JSON. Earlier versions stored them with pickle, which
+   is no longer supported. Indexes that contain pickled objects cannot be read
+   by default.
 
 Use objects="raw"
 ...............................................................................
