@@ -29,36 +29,31 @@ be pre-sorted
 After bulk loading the index, you can then insert additional records into
 the index using :py:meth:`~rtree.index.Index.insert`
 
-Override ``dumps`` and ``loads`` to use pickle
+Store ids instead of objects
 ...............................................................................
 
-Rtree stores objects as JSON, limited to 1024 bytes each. To store larger
-objects, or objects that JSON cannot represent, override both
-:py:meth:`~rtree.index.Index.dumps` and :py:meth:`~rtree.index.Index.loads`.
-They must use the same format, or stored objects cannot be read back.
-
-This example uses pickle with its highest protocol:
+Objects stored in the index are converted to JSON on insert and parsed again
+when a query returns them. To avoid that work, store only integer ids in the
+index and keep the objects in your own dictionary or database:
 
 .. code-block:: pycon
 
-    >>> import pickle
     >>> from rtree import index
-    >>> class PickleIndex(index.Index):
-    ...     def dumps(self, obj):
-    ...         return pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
-    ...
-    ...     def loads(self, string):
-    ...         return pickle.loads(string)
-    ...
-    >>> r = PickleIndex()
-    >>> r.insert(1, (0, 0, 1, 1), obj={"tags": {"a"}, "size": (3, 4)})
-    >>> next(r.intersection((0, 0, 1, 1), objects="raw"))
-    {'tags': {'a'}, 'size': (3, 4)}
+    >>> objects = {1: {"name": "first"}, 2: {"name": "second"}}
+    >>> r = index.Index()
+    >>> r.insert(1, (0, 0, 1, 1))
+    >>> r.insert(2, (5, 5, 6, 6))
+    >>> [objects[i] for i in r.intersection((0, 0, 2, 2))]
+    [{'name': 'first'}]
 
-.. warning::
+This also lets you use objects that JSON cannot represent, or that are larger
+than the 1024 bytes allowed for each stored object.
 
-   Unpickling can run arbitrary code. Only use pickle with index files that
-   you trust.
+.. versionchanged:: 1.5.0
+
+   Objects are stored as JSON. Earlier versions stored them with pickle, which
+   is no longer supported. Indexes that contain pickled objects cannot be read
+   by default.
 
 Use objects="raw"
 ...............................................................................
