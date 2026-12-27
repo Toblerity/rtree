@@ -29,25 +29,36 @@ be pre-sorted
 After bulk loading the index, you can then insert additional records into
 the index using :py:meth:`~rtree.index.Index.insert`
 
-Override :py:data:`~rtree.index.Index.dumps` to use the highest pickle protocol
+Override ``dumps`` and ``loads`` to use pickle
 ...............................................................................
+
+Rtree stores objects as JSON, limited to 1024 bytes each. To store larger
+objects, or objects that JSON cannot represent, override both
+:py:meth:`~rtree.index.Index.dumps` and :py:meth:`~rtree.index.Index.loads`.
+They must use the same format, or stored objects cannot be read back.
+
+This example uses pickle with its highest protocol:
 
 .. code-block:: pycon
 
     >>> import pickle
-    >>> import rtree
-    >>> class FastRtree(rtree.Rtree):
+    >>> from rtree import index
+    >>> class PickleIndex(index.Index):
     ...     def dumps(self, obj):
-    ...         return pickle.dumps(obj, -1)
+    ...         return pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
     ...
-    >>> r = FastRtree()
+    ...     def loads(self, string):
+    ...         return pickle.loads(string)
+    ...
+    >>> r = PickleIndex()
+    >>> r.insert(1, (0, 0, 1, 1), obj={"tags": {"a"}, "size": (3, 4)})
+    >>> next(r.intersection((0, 0, 1, 1), objects="raw"))
+    {'tags': {'a'}, 'size': (3, 4)}
 
-.. topic:: Update from January 2024
+.. warning::
 
-   Pickling is currently broken and awaiting a pull request to fix it.
-   For more information, see the `pull request on GitHub`_.
-
-.. _pull request on GitHub: https://github.com/Toblerity/rtree/pull/197
+   Unpickling can run arbitrary code. Only use pickle with index files that
+   you trust.
 
 Use objects="raw"
 ...............................................................................
